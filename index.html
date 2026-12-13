@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script src="coi-serviceworker.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스톡피시 체스</title>
+<meta name="claude:search" content="브라우저에서 Stockfish 19 체스 엔진과 대국하는 웹앱입니다. 엔진 강도(Elo)와 생각 시간을 고르고, 클릭이나 드래그로 수를 두며, 힌트 화살표·평가 막대·기보·무르기·PGN 복사를 쓸 수 있습니다. 호두나무색 배경에 크림·갈색 체스판이 놓인 모습이며, 2인 대국 모드도 있습니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&family=Noto+Serif+KR:wght@800&family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efe3cc,#17110c);--ink:light-dark(#2a1c12,#f1e6d2);--soft:light-dark(#6b5643,#b9a68f);--panel:light-dark(#fbf5ea,#231a13);--line:light-dark(#d8c6a8,#3a2c20);--brass:#c8902f;--lt:#ecd6ad;--dk:#a8703f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1{font:800 clamp(30px,5vw,46px)/1.05 "Noto Serif KR",serif;margin:0}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:#2b1d14;color:#f6ead3;border-bottom:6px solid var(--brass)}
+header div{max-width:1240px;margin:auto;padding:18px 16px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+header p{margin:0;color:#d9c3a0}
+</style>
+<header><div><h1>스톡피시 체스</h1><p>세계 최강 공개 엔진 Stockfish 19와 브라우저에서 바로 대국</p></div></header>
+
+<style>
+main{max-width:1240px;margin:auto;padding:20px 16px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:22px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{display:flex;gap:10px;justify-content:center}
+.evalbar{width:18px;border-radius:8px;overflow:hidden;background:#2a2622;position:relative;flex:none;border:1px solid var(--line)}
+.evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f4efe6;transition:height .4s}
+.evalbar.flip i{top:0;bottom:auto}
+.wrap{position:relative;width:min(100%,calc(100vh - 190px),680px);min-width:260px}
+#board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;border:10px solid #3a2718;border-radius:12px;box-shadow:0 18px 40px #0006;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.sq{position:relative;display:grid;place-items:center;container-type:inline-size}
+.sq.l{background:var(--lt)}.sq.d{background:var(--dk)}
+.sq.last::before{content:"";position:absolute;inset:0;background:#f2c94c66}
+.sq.sel::before{content:"";position:absolute;inset:0;background:#f2c94caa}
+.sq.chk::before{content:"";position:absolute;inset:0;background:radial-gradient(#ff3b2fdd,#ff3b2f00 70%)}
+.sq.t::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#1a120b40}
+.sq.t.cap::after{width:92%;height:92%;background:none;border:6px solid #1a120b40;box-sizing:border-box}
+.pc,.ghost{font-family:"Noto Sans Symbols 2","Segoe UI Symbol",sans-serif;line-height:1;position:relative;z-index:1}
+.pc{font-size:80cqi}
+.w{color:#fffaf0;text-shadow:0 0 1px #1a120b,0 0 1px #1a120b,1px 1px 0 #1a120b,-1px -1px 0 #1a120b,1px -1px 0 #1a120b,-1px 1px 0 #1a120b}
+.b{color:#15100c;text-shadow:0 1px 0 #ffffff55}
+.pc.drag{opacity:.3}
+.ghost{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-55%)}
+.co{position:absolute;font-size:12px;font-weight:600;z-index:2}
+.co.f{right:3px;bottom:0}.co.r{left:3px;top:1px}
+.sq.l .co{color:var(--dk)}.sq.d .co{color:var(--lt)}
+#arrow{position:absolute;inset:10px;pointer-events:none;z-index:3}
+#promo,#end{position:absolute;inset:10px;display:none;place-items:center;background:#0008;z-index:10;border-radius:4px}
+#promo.on,#end.on{display:grid}
+#promo div{display:flex;gap:8px;background:var(--panel);padding:12px;border-radius:14px}
+#promo button{font-size:44px;width:68px;height:68px;padding:0;font-family:"Noto Sans Symbols 2",sans-serif}
+#end div{background:var(--panel);padding:22px 26px;border-radius:14px;text-align:center;max-width:80%}
+#end b{display:block;font:800 28px/1.2 "Noto Serif KR",serif;margin-bottom:6px}
+</style>
+<main>
+<section>
+<div class="stage">
+ <div class="evalbar" id="evalbar"><i id="evalfill" style="height:50%"></i></div>
+ <div class="wrap">
+  <div id="board" role="grid" aria-label="체스판"></div>
+  <svg id="arrow" viewBox="0 0 8 8"></svg>
+  <div id="promo"><div></div></div>
+  <div id="end"><div><b id="endt"></b><span id="ends"></span><br><br><button id="endok">확인</button></div></div>
+ </div>
+</div>
+</section>
+
+<style>
+aside{display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.card h2{font-size:15px;margin:0 0 8px;color:var(--soft);font-weight:600}
+#status{font-size:20px;font-weight:800;margin:0}
+#eng{color:var(--soft);font-size:14px;margin:4px 0 0}
+.ev{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+#evn{font-size:34px;font-weight:800;line-height:1}
+#pv{font-size:14px;color:var(--soft);overflow-wrap:anywhere;margin:6px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button{flex:1 1 auto}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:10px}
+.primary{background:var(--brass);color:#1d130b;border-color:var(--brass);font-weight:800}
+#moves{display:grid;grid-template-columns:2.4em minmax(0,1fr) minmax(0,1fr);gap:2px 6px;max-height:230px;overflow:auto;font-size:15px}
+#moves span:nth-child(3n+1){color:var(--soft)}
+#moves .ps{color:var(--soft);font-style:italic}
+#moves .cur{background:var(--brass);color:#1d130b;border-radius:4px;padding:0 4px}
+#copied{font-size:13px;color:var(--soft);min-height:1.4em;margin:6px 0 0}
+</style>
+<aside>
+ <div class="card">
+  <p id="status">엔진 불러오는 중…</p>
+  <p id="eng">Stockfish 19 준비 중</p>
+ </div>
+ <div class="card">
+  <h2>엔진 평가 (백 기준)</h2>
+  <div class="ev"><span id="evn">0.00</span><span id="dep" style="color:var(--soft);font-size:14px"></span></div>
+  <p id="pv"></p>
+ </div>
+ <div class="card">
+  <div class="row">
+   <button id="hint">힌트</button><button id="undo">무르기</button><button id="flip">판 상하 반전</button>
+  </div>
+ </div>
+ <div class="card" id="prac" hidden>
+  <h2>연습 모드 · 엔진에게 다음 수 맡기기</h2>
+  <div class="row"><button id="engw" class="primary">엔진이 백 두기</button><button id="engb" class="primary">엔진이 흑 두기</button></div>
+  <p id="pracmsg" style="font-size:14px;color:var(--soft);margin:8px 0 0">양쪽 말을 직접 움직일 수 있습니다. 차례가 아닌 쪽을 누르면 차례를 넘기고 그쪽 수를 엔진이 둡니다.</p>
+ </div>
+ <div class="card">
+  <h2>새 게임</h2>
+  <div class="grid2">
+   <label>상대<select id="mode"><option value="ai">Stockfish</option><option value="pvp">사람 (2인)</option><option value="practice">연습 (양쪽 직접 조작)</option></select></label>
+   <label>내 색<select id="color"><option value="w">백 (선공)</option><option value="b">흑</option><option value="r">무작위</option></select></label>
+   <label>판 방향<select id="orient"><option value="n">내 진영이 아래</option><option value="r">상하 반전 (내 진영이 위)</option></select></label>
+   <label>엔진 강도<select id="elo">
+    <option value="1350">입문 · Elo 1350</option><option value="1600">초급 · 1600</option><option value="1900">중급 · 1900</option><option value="2200">고급 · 2200</option><option value="2500">마스터 · 2500</option><option value="2800">그랜드마스터 · 2800</option><option value="0" selected>최강 · 제한 없음</option>
+   </select></label>
+   <label>엔진 파일<select id="engsel"><option value="full">풀 버전 (약 95MB, 최강)</option><option value="lite">라이트 (1.8MB, 빠른 로딩)</option></select></label>
+   <label>생각 시간<select id="ms"><option value="500">0.5초</option><option value="1000">1초</option><option value="2000" selected>2초</option><option value="5000">5초</option><option value="10000">10초</option></select></label>
+  </div>
+  <button id="new" class="primary" style="width:100%">새 게임 시작</button>
+ </div>
+ <div class="card">
+  <h2>기보</h2>
+  <div id="moves"></div>
+  <div class="row" style="margin-top:10px"><button id="cpgn">PGN 복사</button><button id="cfen">FEN 복사</button></div>
+  <p id="copied"></p>
+ </div>
+</aside>
+</main>
+
+<style>
+footer{background:#2b1d14;color:#d9c3a0;font-size:14px;margin-top:20px}
+footer div{max-width:1240px;margin:auto;padding:18px 16px}
+footer a{color:#f2c46a}
+footer b{color:#f6ead3}
+</style>
+<footer><div>
+<b>제작: 인제고 수학 교사 김수영</b><br>
+엔진: <a href="https://github.com/official-stockfish/Stockfish">Stockfish 19</a> (GPLv3) · 브라우저 빌드 <a href="https://github.com/nmrugg/stockfish.js">stockfish.js</a> · <a href="https://github.com/gzuidhof/coi-serviceworker">coi-serviceworker</a> (MIT) · 규칙 판정 <a href="https://github.com/jhlywa/chess.js">chess.js</a> (BSD-2) · <a href="COPYING-stockfish.txt">GPL 라이선스 전문</a>
+</div></footer>
+
+<script type="module">
+import {Chess} from './chess.js';
+{
+const $=id=>document.getElementById(id);
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const g=new Chess();
+let prev=[],segStart=null,orient='n',me='w',mode='ai',elo=0,ms=2000,flip=false,sel=null,targets=new Map(),ver=0,thinking=false,tok=0,hintMv=null,ready=false,drag=null,endShown=-1;
+
+// ---------- engine ----------
+let eng,cur=null,queue=null;
+const send=c=>eng&&eng.postMessage(c);
+let engPref='full';try{engPref=localStorage.getItem('sf-engine')||'full'}catch(e){}
+const canFull=!!self.crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined';
+const useFull=engPref==='full'&&canFull;
+const FILE=useFull?'stockfish-19':'stockfish-19-lite-single';
+const threads=useFull?Math.min(Math.max(1,(navigator.hardwareConcurrency||2)-1),8):1;
+let engLabel=useFull?`Stockfish 19 풀 버전 · ${threads}스레드`:'Stockfish 19 Lite'+(engPref==='full'?' (이 브라우저는 풀 버전 미지원)':'');
+async function boot(){
+ try{
+  if(useFull){
+   const total=99076105,r=await fetch(FILE+'.wasm');
+   if(r.body){const rd=r.body.getReader();let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;got+=value.length;
+     $('eng').textContent=`엔진 내려받는 중 ${(got/1048576).toFixed(0)} / ${(total/1048576).toFixed(0)} MB (처음 한 번만)`;}}
+   $('eng').textContent='엔진 시작 중…';
+  }
+  eng=new Worker(FILE+'.js');
+  eng.onmessage=e=>onLine(String(e.data));
+  eng.onerror=()=>{$('eng').textContent='엔진을 불러오지 못했습니다. 엔진을 라이트로 바꾸거나 새로고침해 주세요.'};
+  send('uci');
+ }catch(e){$('eng').textContent='이 브라우저에서는 엔진을 실행할 수 없습니다.'}
+}
+boot();
+
+function onLine(l){
+ if(l==='uciok'){if(useFull)send('setoption name Threads value '+threads);send('setoption name Hash value '+(useFull?128:32));send('isready');return}
+ if(l==='readyok'&&!ready){ready=true;$('eng').textContent=engLabel+' 준비 완료';render();maybeEngine();return}
+ if(l.startsWith('info')&&cur&&/ score /.test(l)&&/ pv /.test(l))showInfo(l,cur.fen);
+ if(l.startsWith('bestmove')){
+  const c=cur;cur=null;if(c)c.res(l.split(' ')[1]);
+  if(queue){const q=queue;queue=null;start(q)}
+ }
+}
+function search(fen,t,limit){return new Promise(res=>{
+ const job={fen,t,limit,res};
+ if(cur){if(queue)queue.res(null);queue=job;send('stop')}else start(job);
+})}
+function start(j){
+ cur=j;
+ send('setoption name UCI_LimitStrength value '+(j.limit?'true':'false'));
+ if(j.limit)send('setoption name UCI_Elo value '+j.limit);
+ send('position fen '+j.fen);send('go movetime '+j.t);
+}
+function cancel(){tok++;thinking=false;if(queue){queue.res(null);queue=null}if(cur)send('stop')}
+
+function showInfo(l,fen){
+ const d=l.match(/ depth (\d+)/),cp=l.match(/ score cp (-?\d+)/),mt=l.match(/ score mate (-?\d+)/),nps=l.match(/ nps (\d+)/),pv=l.match(/ pv (.+)$/);
+ const sgn=fen.split(' ')[1]==='w'?1:-1;
+ let txt,pct;
+ if(mt){const m=+mt[1]*sgn;txt=(m>0?'+':'-')+'M'+Math.abs(m);pct=m>0?100:0}
+ else if(cp){const v=+cp[1]*sgn;txt=(v>0?'+':'')+(v/100).toFixed(2);pct=100/(1+10**(-v/400))}
+ else return;
+ $('evn').textContent=txt;$('evalfill').style.height=pct+'%';
+ $('dep').textContent='깊이 '+(d?d[1]:'-')+(nps?' · '+Math.round(nps[1]/1000)+'k 노드/초':'');
+ if(pv){const c=new Chess(fen),out=[];
+  for(const u of pv[1].split(' ').slice(0,10)){try{const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});out.push(m.san)}catch(e){break}}
+  $('pv').textContent='예상 수순: '+out.join(' ');}
+}
+
+// ---------- board ----------
+const sqName=(r,c)=>flip?'abcdefgh'[7-c]+(r+1):'abcdefgh'[c]+(8-r);
+const sqXY=s=>{const f=s.charCodeAt(0)-97,rk=+s[1];return flip?[7-f+.5,rk-1+.5]:[f+.5,8-rk+.5]};
+function render(){
+ const h=g.history({verbose:true}),lm=h[h.length-1];
+ let kingSq=null;
+ if(g.inCheck())for(const row of g.board())for(const p of row)if(p&&p.type==='k'&&p.color===g.turn())kingSq=p.square;
+ let html='';
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  const s=sqName(r,c),p=g.get(s),light=(r+c)%2===0,cls=['sq',light?'l':'d'];
+  if(lm&&(lm.from===s||lm.to===s))cls.push('last');
+  if(sel===s)cls.push('sel');
+  if(kingSq===s)cls.push('chk');
+  if(targets.has(s)){cls.push('t');if(p||targets.get(s).flags.includes('e'))cls.push('cap')}
+  html+=`<div class="${cls.join(' ')}" data-sq="${s}">`+
+   (p?`<span class="pc ${p.color}${drag&&drag.from===s?' drag':''}">${G[p.type]}&#xFE0E;</span>`:'')+
+   (r===7?`<span class="co f">${s[0]}</span>`:'')+(c===0?`<span class="co r">${s[1]}</span>`:'')+'</div>';
+ }
+ $('board').innerHTML=html;
+ $('evalbar').classList.toggle('flip',flip);
+ drawArrow();renderMoves(h);status();
+}
+function drawArrow(){
+ const a=$('arrow');
+ if(!hintMv){a.innerHTML='';return}
+ const [x1,y1]=sqXY(hintMv.slice(0,2)),[x2,y2]=sqXY(hintMv.slice(2,4));
+ const L=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/L,uy=(y2-y1)/L,ex=x2-ux*.32,ey=y2-uy*.32;
+ a.innerHTML=`<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#2f9e5a" stroke-width=".18" stroke-linecap="round" opacity=".85"/>`+
+  `<polygon points="${x2},${y2} ${ex-uy*.28},${ey+ux*.28} ${ex+uy*.28},${ey-ux*.28}" fill="#2f9e5a" opacity=".85"/>`;
+}
+function renderMoves(h){
+ const list=[];
+ for(const sg of prev){for(const m of sg.moves)list.push({san:m.san,c:m.color});list.push({san:'(패스)',c:sg.passBy,ps:1})}
+ for(const m of h)list.push({san:m.san,c:m.color});
+ const rows=[];let row=null;
+ list.forEach((e,i)=>{const cls=(e.ps?'ps':'')+(i===list.length-1?' cur':'');const cell=`<span class="${cls}">${e.san}</span>`;
+  if(e.c==='w'||!row||row.b!==null){row={w:e.c==='w'?cell:'<span>…</span>',b:null};rows.push(row);if(e.c==='b')row.b=cell}else row.b=cell});
+ const m=$('moves');m.innerHTML=rows.map((r,i)=>`<span>${i+1}.</span>${r.w}${r.b||'<span></span>'}`).join('');m.scrollTop=m.scrollHeight;
+}
+function status(){
+ let t;
+ if(g.isCheckmate())t='체크메이트 · '+(g.turn()==='w'?'흑':'백')+' 승리';
+ else if(g.isStalemate())t='스테일메이트 · 무승부';
+ else if(g.isThreefoldRepetition())t='3회 동형 반복 · 무승부';
+ else if(g.isInsufficientMaterial())t='기물 부족 · 무승부';
+ else if(g.isDraw())t='50수 규칙 · 무승부';
+ if(t){$('status').textContent=t;if(endShown!==ver){endShown=ver;$('endt').textContent=t.split(' · ')[0];$('ends').textContent=t.split(' · ')[1];$('end').classList.add('on')}}
+ else if(!ready&&mode==='ai')$('status').textContent='엔진 불러오는 중…';
+ else if(thinking)$('status').textContent='Stockfish가 생각하는 중…';
+ else $('status').textContent=(g.turn()==='w'?'백':'흑')+' 차례'+(g.inCheck()?' · 체크!':'')+(mode==='ai'?(g.turn()===me?' (나)':''):mode==='practice'?' · 연습':'');
+ $('prac').hidden=mode!=='practice';$('engw').disabled=$('engb').disabled=!ready||thinking||g.isGameOver();
+ $('hint').disabled=!ready||thinking||g.isGameOver();
+ $('undo').disabled=g.history().length===0&&!prev.length;
+}
+
+// ---------- moves ----------
+const canMove=p=>p&&!g.isGameOver()&&!thinking&&p.color===g.turn()&&(mode!=='ai'||(g.turn()===me&&ready));
+function select(s){
+ sel=s;targets=new Map();
+ if(s)for(const m of g.moves({square:s,verbose:true}))targets.set(m.to,m);
+ render();
+}
+function tryMove(from,to){
+ const m=targets.get(to);if(!m)return;
+ if(m.promotion){
+  const col=g.turn(),box=$('promo').firstElementChild;
+  box.innerHTML=['q','r','b','n'].map(k=>`<button data-k="${k}" class="${col}" aria-label="${k}">${G[k]}&#xFE0E;</button>`).join('');
+  $('promo').classList.add('on');
+  box.onclick=e=>{const b=e.target.closest('button');if(!b)return;$('promo').classList.remove('on');doMove({from,to,promotion:b.dataset.k})};
+  return;
+ }
+ doMove({from,to});
+}
+function doMove(o){
+ try{g.move(o)}catch(e){return}
+ ver++;sel=null;targets=new Map();hintMv=null;save();render();maybeEngine();
+}
+function maybeEngine(){
+ if(mode!=='ai'||!ready||g.isGameOver()||g.turn()===me||thinking)return;
+ think(mode==='ai'?(elo||0):0);
+}
+async function think(lim){
+ const t=++tok,v=ver;thinking=true;render();
+ const mv=await search(g.fen(),ms,lim);
+ if(t!==tok)return;
+ thinking=false;
+ if(v!==ver||!mv||mv==='(none)'){render();return}
+ try{g.move({from:mv.slice(0,2),to:mv.slice(2,4),promotion:mv[4]})}catch(e){}
+ ver++;save();render();
+}
+
+// pointer: click + drag
+const bd=$('board');
+bd.addEventListener('pointerdown',e=>{
+ const el=e.target.closest('.sq');if(!el)return;
+ const s=el.dataset.sq;
+ if(sel&&targets.has(s)){tryMove(sel,s);return}
+ const p=g.get(s);
+ if(!canMove(p)){select(null);return}
+ const size=el.getBoundingClientRect().width;
+ const gh=document.createElement('span');gh.className='ghost '+p.color;gh.textContent=G[p.type]+'︎';
+ gh.style.fontSize=size*.8+'px';gh.style.left=e.clientX+'px';gh.style.top=e.clientY+'px';
+ document.body.appendChild(gh);
+ drag={from:s,gh};bd.setPointerCapture(e.pointerId);select(s);
+});
+bd.addEventListener('pointermove',e=>{if(drag){drag.gh.style.left=e.clientX+'px';drag.gh.style.top=e.clientY+'px'}});
+const endDrag=e=>{
+ if(!drag)return;const d=drag;drag=null;d.gh.remove();
+ const el=document.elementFromPoint(e.clientX,e.clientY),sq=el&&el.closest&&el.closest('.sq');
+ if(sq&&sq.dataset.sq!==d.from&&targets.has(sq.dataset.sq))tryMove(d.from,sq.dataset.sq);else render();
+};
+bd.addEventListener('pointerup',endDrag);
+bd.addEventListener('pointercancel',e=>{if(drag){drag.gh.remove();drag=null;render()}});
+
+// ---------- controls ----------
+$('hint').onclick=async()=>{
+ const v=ver;$('hint').disabled=true;$('status').textContent='힌트 계산 중…';
+ const mv=await search(g.fen(),1500,0);
+ if(v!==ver||!mv||mv==='(none)'){render();return}
+ hintMv=mv;render();
+};
+$('undo').onclick=()=>{
+ cancel();
+ if(g.history().length)g.undo();else popSeg();
+ if(mode==='ai'&&g.turn()!==me&&g.history().length)g.undo();
+ ver++;sel=null;targets=new Map();hintMv=null;save();render();maybeEngine();
+};
+$('flip').onclick=()=>{flip=!flip;save();render()};
+$('new').onclick=()=>{
+ cancel();
+ mode=$('mode').value;elo=+$('elo').value;ms=+$('ms').value;
+ const c=$('color').value;me=c==='r'?(Math.random()<.5?'w':'b'):c;
+ orient=$('orient').value;
+ flip=(me==='b')!==(orient==='r');
+ g.reset();prev=[];segStart=null;ver++;sel=null;targets=new Map();hintMv=null;endShown=-1;
+ $('evn').textContent='0.00';$('evalfill').style.height='50%';$('dep').textContent='';$('pv').textContent='';
+ send('ucinewgame');save();render();maybeEngine();
+};
+['elo','ms'].forEach(id=>$(id).onchange=()=>{elo=+$('elo').value;ms=+$('ms').value;save()});
+$('engsel').value=engPref;
+$('engsel').onchange=()=>{try{localStorage.setItem('sf-engine',$('engsel').value)}catch(e){}location.reload()};
+function popSeg(){
+ const sg=prev.pop();if(!sg)return;
+ g.load(sg.fen||'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');segStart=sg.fen;
+ for(const m of sg.moves)g.move({from:m.from,to:m.to,promotion:m.promotion});
+}
+function engineFor(c){
+ if(!ready||thinking||g.isGameOver())return;
+ if(g.turn()!==c){
+  if(g.inCheck()){$('pracmsg').textContent='지금은 체크 상태라 차례를 넘길 수 없습니다. 체크를 먼저 피하세요.';return}
+  const f=g.fen().split(' ');
+  if(f[1]==='b')f[5]=String(+f[5]+1);
+  f[1]=c;f[3]='-';
+  const nf=f.join(' ');
+  try{new Chess(nf)}catch(e){$('pracmsg').textContent='이 위치에서는 차례를 넘길 수 없습니다.';return}
+  prev.push({fen:segStart,passBy:c==='w'?'b':'w',moves:g.history({verbose:true}).map(m=>({from:m.from,to:m.to,promotion:m.promotion,san:m.san,color:m.color}))});
+  g.load(nf);segStart=nf;ver++;
+ }
+ sel=null;targets=new Map();hintMv=null;
+ think(0);
+}
+$('engw').onclick=()=>engineFor('w');
+$('engb').onclick=()=>engineFor('b');
+$('endok').onclick=()=>$('end').classList.remove('on');
+async function copy(t,label){try{await navigator.clipboard.writeText(t);$('copied').textContent=label+' 복사됨'}catch(e){$('copied').textContent=t}}
+$('cpgn').onclick=()=>copy(g.pgn()||'(아직 수가 없습니다)','PGN');
+$('cfen').onclick=()=>copy(g.fen(),'FEN');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('promo').classList.remove('on');select(null)}});
+
+// ---------- save / load ----------
+const KEY='sf-chess-v1';
+function save(){try{localStorage.setItem(KEY,JSON.stringify({pgn:g.pgn(),prev,segStart,orient,me,mode,elo,ms,flip}))}catch(e){}}
+try{
+ const s=JSON.parse(localStorage.getItem(KEY)||'null');
+ if(s){me=s.me||'w';mode=s.mode||'ai';elo=s.elo||0;ms=s.ms||2000;flip=!!s.flip;orient=s.orient||'n';prev=s.prev||[];segStart=s.segStart||null;if(segStart)g.load(segStart);$('orient').value=orient;if(s.pgn)g.loadPgn(s.pgn);
+  $('mode').value=mode;$('color').value=me;$('elo').value=String(elo);$('ms').value=String(ms);endShown=g.isGameOver()?0:-1}
+}catch(e){}
+render();
+}
+</script>
+</body>
+</html>
