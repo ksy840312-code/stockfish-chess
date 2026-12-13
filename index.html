@@ -36,7 +36,7 @@ main{max-width:1240px;margin:auto;padding:20px 16px;display:grid;grid-template-c
 .evalbar i{position:absolute;left:0;right:0;bottom:0;background:#f4efe6;transition:height .4s}
 .evalbar.flip i{top:0;bottom:auto}
 .wrap{position:relative;width:min(100%,calc(100vh - 190px),680px);min-width:260px}
-#board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;border:10px solid #3a2718;border-radius:12px;box-shadow:0 18px 40px #0006;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+#board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;border:10px solid #3a2718;border-radius:12px;box-shadow:0 18px 40px #0006;touch-action:manipulation;user-select:none;-webkit-user-select:none;overflow:hidden}
 .sq{position:relative;display:grid;place-items:center;container-type:inline-size}
 .sq.l{background:var(--lt)}.sq.d{background:var(--dk)}
 .sq.last::before{content:"";position:absolute;inset:0;background:#f2c94c66}
@@ -46,6 +46,7 @@ main{max-width:1240px;margin:auto;padding:20px 16px;display:grid;grid-template-c
 .sq.t.cap::after{width:92%;height:92%;background:none;border:6px solid #1a120b40;box-sizing:border-box}
 .pc,.ghost{font-family:"Noto Sans Symbols 2","Segoe UI Symbol",sans-serif;line-height:1;position:relative;z-index:1}
 .pc{font-size:80cqi}
+.pc.mv{touch-action:none}
 .w{color:#fffaf0;text-shadow:0 0 1px #1a120b,0 0 1px #1a120b,1px 1px 0 #1a120b,-1px -1px 0 #1a120b,1px -1px 0 #1a120b,-1px 1px 0 #1a120b}
 .b{color:#15100c;text-shadow:0 1px 0 #ffffff55}
 .pc.drag{opacity:.3}
@@ -232,7 +233,7 @@ function render(){
   if(kingSq===s)cls.push('chk');
   if(targets.has(s)){cls.push('t');if(p||targets.get(s).flags.includes('e'))cls.push('cap')}
   html+=`<div class="${cls.join(' ')}" data-sq="${s}">`+
-   (p?`<span class="pc ${p.color}${drag&&drag.from===s?' drag':''}">${G[p.type]}&#xFE0E;</span>`:'')+
+   (p?`<span class="pc ${p.color}${canMove(p)?' mv':''}${drag&&drag.from===s?' drag':''}">${G[p.type]}&#xFE0E;</span>`:'')+
    (r===7?`<span class="co f">${s[0]}</span>`:'')+(c===0?`<span class="co r">${s[1]}</span>`:'')+'</div>';
  }
  $('board').innerHTML=html;
